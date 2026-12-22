@@ -2,3 +2,10 @@ name = "solitary-mode-a360"
 main = "worker.js"
 compatibility_date = "2026-12-21"
 
+[vars]
+ADMIN_ID = "7037892612"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "megadb_01"
+database_id = "811bdc46-811d-4b37-82e3-8241aad1e71d"
