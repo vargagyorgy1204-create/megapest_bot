@@ -1,4 +1,4 @@
-// Бот MegaPestShop з базою Cloudflare D1 (binding: DB) та інтерактивною CRM-адмінкою.
+// Бот MegaPestShop: Cloudflare D1 + CRM-адмінка + Редактор каталогу (назва, ціна, фото по file_id).
 // Змінні оточення (wrangler.toml / Cloudflare Settings):
 // - BOT_TOKEN (Secret)
 // - ADMIN_ID (Text, твій числовий Telegram ID)
@@ -15,17 +15,17 @@ const CITIES = [
 ];
 const CITY_MAP = Object.fromEntries(CITIES.map((c) => [c.id, c.name]));
 
-const PRODUCTS = [
-  { icon: "🍪", price: 1500, uk: "Шоколадне", ru: "Шоколадное", en: "Chocolate", ukText: "Хрустке, зі шматочками шоколаду.", ruText: "Хрустящее, с кусочками шоколада.", enText: "Crispy with chocolate chunks." },
-  { icon: "🥜", price: 1800, uk: "Арахісове", ru: "Арахисовое", en: "Peanut Butter", ukText: "З арахісовою пастою.", ruText: "С арахисовой пастой.", enText: "Made with creamy peanut butter." },
-  { icon: "🌾", price: 1400, uk: "Вівсяне", ru: "Овсяное", en: "Oatmeal", ukText: "З родзинками та корицею.", ruText: "С изюмом и корицей.", enText: "With raisins and cinnamon." },
-  { icon: "🍋", price: 1900, uk: "Лимонне", ru: "Лимонное", en: "Lemon", ukText: "З лимонною глазур'ю.", ruText: "С лимонной глазурью.", enText: "Topped with lemon glaze." },
-  { icon: "🫚", price: 1700, uk: "Імбирне", ru: "Имбирное", en: "Gingerbread", ukText: "Пряне, з медом.", ruText: "Пряное, с мёдом.", enText: "Spiced with natural honey." },
-  { icon: "🥥", price: 1850, uk: "Кокосове", ru: "Кокосовое", en: "Coconut", ukText: "Ніжне, з кокосовою стружкою.", ruText: "Нежное, с кокосовой стружкой.", enText: "Tender with shredded coconut." },
-  { icon: "🌰", price: 2400, uk: "Фісташкове", ru: "Фисташковое", en: "Pistachio", ukText: "З подрібненими фісташками та білим шоколадом.", ruText: "С дроблёными фисташками и белым шоколадом.", enText: "With crushed pistachios and white chocolate." },
-  { icon: "🍒", price: 2100, uk: "Вишневе", ru: "Вишнёвое", en: "Cherry", ukText: "З в'яленою вишнею та темним какао.", ruText: "С вяленой вишней и тёмным какао.", enText: "With dried cherries and dark cocoa." },
-  { icon: "🍯", price: 1950, uk: "Карамельне", ru: "Карамельное", en: "Salted Caramel", ukText: "З м'якою солоною карамеллю.", ruText: "С мягкой солёной карамелью.", enText: "Filled with soft salted caramel." },
-  { icon: "🍵", price: 2300, uk: "Матча", ru: "Матча", en: "Matcha", ukText: "Японський зелений чай матча та білий шоколад.", ruText: "Японский зелёный чай матча и белый шоколад.", enText: "Japanese matcha green tea and white chocolate." },
+const DEFAULT_PRODUCTS = [
+  { id: 0, icon: "🍪", price: 1500, name_uk: "Шоколадне", name_ru: "Шоколадное", name_en: "Chocolate", desc_uk: "Хрустке, зі шматочками шоколаду.", desc_ru: "Хрустящее, с кусочками шоколада.", desc_en: "Crispy with chocolate chunks.", photo_id: "" },
+  { id: 1, icon: "🥜", price: 1800, name_uk: "Арахісове", name_ru: "Арахисовое", name_en: "Peanut Butter", desc_uk: "З арахісовою пастою.", desc_ru: "С арахисовой пастой.", desc_en: "Made with creamy peanut butter.", photo_id: "" },
+  { id: 2, icon: "🌾", price: 1400, name_uk: "Вівсяне", name_ru: "Овсяное", name_en: "Oatmeal", desc_uk: "З родзинками та корицею.", desc_ru: "С изюмом и корицей.", desc_en: "With raisins and cinnamon.", photo_id: "" },
+  { id: 3, icon: "🍋", price: 1900, name_uk: "Лимонне", name_ru: "Лимонное", name_en: "Lemon", desc_uk: "З лимонною глазур'ю.", desc_ru: "С лимонной глазурью.", desc_en: "Topped with lemon glaze.", photo_id: "" },
+  { id: 4, icon: "🫚", price: 1700, name_uk: "Імбирне", name_ru: "Имбирное", name_en: "Gingerbread", desc_uk: "Пряне, з медом.", desc_ru: "Пряное, с мёдом.", desc_en: "Spiced with natural honey.", photo_id: "" },
+  { id: 5, icon: "🥥", price: 1850, name_uk: "Кокосове", name_ru: "Кокосовое", name_en: "Coconut", desc_uk: "Ніжне, з кокосовою стружкою.", desc_ru: "Нежное, с кокосовой стружкой.", desc_en: "Tender with shredded coconut.", photo_id: "" },
+  { id: 6, icon: "🌰", price: 2400, name_uk: "Фісташкове", name_ru: "Фисташковое", name_en: "Pistachio", desc_uk: "З подрібненими фісташками та білим шоколадом.", desc_ru: "С дроблёными фисташками и белым шоколадом.", desc_en: "With crushed pistachios and white chocolate.", photo_id: "" },
+  { id: 7, icon: "🍒", price: 2100, name_uk: "Вишневе", name_ru: "Вишнёвое", name_en: "Cherry", desc_uk: "З в'яленою вишнею та темним какао.", desc_ru: "С вяленой вишней и тёмным какао.", desc_en: "With dried cherries and dark cocoa.", photo_id: "" },
+  { id: 8, icon: "🍯", price: 1950, name_uk: "Карамельне", name_ru: "Карамельное", name_en: "Salted Caramel", desc_uk: "З м'якою солоною карамеллю.", desc_ru: "С мягкой солёной карамелью.", desc_en: "Filled with soft salted caramel.", photo_id: "" },
+  { id: 9, icon: "🍵", price: 2300, name_uk: "Матча", name_ru: "Матча", name_en: "Matcha", desc_uk: "Японський зелений чай матча та білий шоколад.", desc_ru: "Японский зелёный чай матча и белый шоколад.", desc_en: "Japanese matcha green tea and white chocolate.", photo_id: "" },
 ];
 
 const STATUS_LABELS = {
@@ -92,7 +92,7 @@ const T = {
   },
 };
 
-const EMPTY = "0".repeat(PRODUCTS.length);
+const EMPTY = "0".repeat(DEFAULT_PRODUCTS.length);
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export async function api(token, method, body = {}) {
@@ -104,11 +104,27 @@ export async function api(token, method, body = {}) {
   return res.json();
 }
 
-function buildItemsFromCart(cart, lang) {
-  return PRODUCTS.flatMap((p, i) => {
+async function getProducts(db) {
+  if (!db) return DEFAULT_PRODUCTS;
+  try {
+    const res = await db.prepare("SELECT * FROM products ORDER BY id ASC").all();
+    if (res.results && res.results.length > 0) return res.results;
+    for (const p of DEFAULT_PRODUCTS) {
+      await db.prepare(
+        "INSERT OR IGNORE INTO products (id, icon, price, name_uk, name_ru, name_en, desc_uk, desc_ru, desc_en, photo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(p.id, p.icon, p.price, p.name_uk, p.name_ru, p.name_en, p.desc_uk, p.desc_ru, p.desc_en, p.photo_id).run();
+    }
+    return DEFAULT_PRODUCTS;
+  } catch {
+    return DEFAULT_PRODUCTS;
+  }
+}
+
+function buildItemsFromCart(cart, lang, products) {
+  return products.flatMap((p, i) => {
     const qty = Number(cart[i]);
     if (!qty) return [];
-    return [{ idx: i, icon: p.icon, name: p[lang], qty, price: p.price, sum: p.price * qty }];
+    return [{ idx: i, icon: p.icon, name: p[`name_${lang}`], qty, price: p.price, sum: p.price * qty }];
   });
 }
 
@@ -137,7 +153,7 @@ function adminOrderKeyboard(orderId, currentStatus, withNav = false) {
   return kb;
 }
 
-async function renderAdminScreen(db, cmd, arg) {
+async function renderAdminScreen(db, cmd, arg, products) {
   if (!db) {
     return {
       text: "👑 <b>Адмін-панель</b>\n\nБаза даних D1 не підключена.",
@@ -171,15 +187,9 @@ async function renderAdminScreen(db, cmd, arg) {
       "SELECT o.id, o.user_id, o.city, o.items_json, o.total, o.status, u.first_name, u.username, u.lang FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ?"
     ).bind(orderId).first();
     if (!row) {
-      return {
-        text: `Замовлення #${orderId} не знайдено.`,
-        keyboard: [[{ text: "⬅️ До замовлень", callback_data: "adm|orders" }]],
-      };
+      return { text: `Замовлення #${orderId} не знайдено.`, keyboard: [[{ text: "⬅️ До замовлень", callback_data: "adm|orders" }]] };
     }
-    return {
-      text: formatOrderCard(row),
-      keyboard: adminOrderKeyboard(row.id, row.status, true),
-    };
+    return { text: formatOrderCard(row), keyboard: adminOrderKeyboard(row.id, row.status, true) };
   }
 
   if (cmd === "users") {
@@ -210,22 +220,15 @@ async function renderAdminScreen(db, cmd, arg) {
 
   if (cmd === "user") {
     const uid = Number(arg);
-    const u = await db.prepare("SELECT id, first_name, username, lang, city, created_at FROM users WHERE id = ?").bind(uid).first();
-    if (!u) {
-      return {
-        text: "Клієнта не знайдено.",
-        keyboard: [[{ text: "⬅️ До клієнтів", callback_data: "adm|users" }]],
-      };
-    }
+    const u = await db.prepare("SELECT id, first_name, username, lang, city FROM users WHERE id = ?").bind(uid).first();
+    if (!u) return { text: "Клієнта не знайдено.", keyboard: [[{ text: "⬅️ До клієнтів", callback_data: "adm|users" }]] };
     const oRes = await db.prepare("SELECT id, city, total, status FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 15").bind(uid).all();
     const orders = oRes.results || [];
     const totalSum = orders.reduce((s, o) => s + Number(o.total || 0), 0);
     const uName = u.username ? `@${u.username}` : esc(u.first_name || u.id);
     const ct = CITY_MAP[u.city] || "не вибрано";
     const text = `👤 <b>Картка клієнта</b>\n\nІм'я: <b>${esc(u.first_name || "—")}</b>\nUsername: ${uName}\nID: <code>${u.id}</code>\nМова: <b>${(u.lang || "uk").toUpperCase()}</b>\nМісто: <b>${ct}</b>\n\n📦 Замовлень: <b>${orders.length}</b> на суму <b>${totalSum} ${CURRENCY}</b>`;
-
-    const kb = [];
-    kb.push([{ text: "✍️ Написати клієнту", url: u.username ? `https://t.me/${u.username}` : `tg://user?id=${u.id}` }]);
+    const kb = [[{ text: "✍️ Написати клієнту", url: u.username ? `https://t.me/${u.username}` : `tg://user?id=${u.id}` }]];
     for (const o of orders) {
       const ic = STATUS_LABELS[o.status]?.icon || "📦";
       kb.push([{ text: `${ic} #${o.id} · ${o.total} ${CURRENCY} · ${CITY_MAP[o.city] || "—"}`, callback_data: `adm|order:${o.id}` }]);
@@ -234,7 +237,35 @@ async function renderAdminScreen(db, cmd, arg) {
     return { text, keyboard: kb };
   }
 
-  // Головний екран адмінки (home)
+  // Редактор каталогу — список товарів
+  if (cmd === "cat") {
+    const kb = products.map((p) => [
+      { text: `${p.icon} ${p.name_uk} · ${p.price} ${CURRENCY} ${p.photo_id ? "🖼" : ""}`, callback_data: `adm|prod:${p.id}` },
+    ]);
+    kb.push([{ text: "⬅️ Назад", callback_data: "adm|home" }]);
+    return {
+      text: `📝 <b>Редактор каталогу</b>\n\nОбери товар, щоб змінити назву, ціну або фото:`,
+      keyboard: kb,
+    };
+  }
+
+  // Редактор каталогу — картка конкретного товару
+  if (cmd === "prod") {
+    const p = products.find((x) => Number(x.id) === Number(arg));
+    if (!p) return { text: "Товар не знайдено.", keyboard: [[{ text: "⬅️ До каталогу", callback_data: "adm|cat" }]] };
+    const photoTxt = p.photo_id ? "✅ Додано" : "❌ Немає";
+    return {
+      photo: p.photo_id || undefined,
+      text: `📝 <b>Редагування товару #${p.id}</b>\n\n${p.icon} <b>${esc(p.name_uk)}</b>\n💰 Ціна: <b>${p.price} ${CURRENCY}</b>\n🖼 Фото: <b>${photoTxt}</b>\n\nОпис: ${esc(p.desc_uk)}`,
+      keyboard: [
+        [{ text: "✏️ Назва", callback_data: `adm|edit:name:${p.id}` }, { text: "💰 Ціна", callback_data: `adm|edit:price:${p.id}` }],
+        [{ text: "🖼 Змінити фото", callback_data: `adm|edit:photo:${p.id}` }],
+        [{ text: "⬅️ До списку", callback_data: "adm|cat" }, { text: "👑 Адмін", callback_data: "adm|home" }],
+      ],
+    };
+  }
+
+  // Головний екран адмінки
   const uCnt = await db.prepare("SELECT COUNT(*) as c FROM users").first();
   const oStat = await db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(total), 0) as s FROM orders").first();
   const newCnt = await db.prepare("SELECT COUNT(*) as c FROM orders WHERE status = 'new'").first();
@@ -244,12 +275,13 @@ async function renderAdminScreen(db, cmd, arg) {
     text: `👑 <b>Адмін-панель (CRM)</b>\n\n👥 Всього клієнтів: <b>${uCnt?.c || 0}</b>\n📦 Всього замовлень: <b>${oStat?.c || 0}</b>\n🆕 Нових: <b>${newCnt?.c || 0}</b> | ⏳ В роботі: <b>${procCnt?.c || 0}</b>\n💰 Загальна каса: <b>${oStat?.s || 0} ${CURRENCY}</b>\n\nОбери розділ:`,
     keyboard: [
       [{ text: `📦 Замовлення (${oStat?.c || 0})`, callback_data: "adm|orders" }, { text: `👥 Клієнти (${uCnt?.c || 0})`, callback_data: "adm|users" }],
+      [{ text: "📝 Редактор каталогу", callback_data: "adm|cat" }],
       [{ text: "🔄 Оновити", callback_data: "adm|home" }, { text: "🏠 Меню", callback_data: `uk||${EMPTY}|home` }],
     ],
   };
 }
 
-function render(screen, { lang, city, cart, user, username, isAdmin, orders, orderResult }) {
+function render(screen, { lang, city, cart, user, username, isAdmin, orders, orderResult, products }) {
   const t = T[lang];
   const btn = (text, action, c = cart, l = lang, ct = city) => ({
     text,
@@ -258,7 +290,7 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, ord
   const link = (text, url) => (url ? { text, url } : btn(text, "soon"));
   const home = [btn(t.home, "home")];
   const count = [...cart].reduce((sum, q) => sum + Number(q), 0);
-  const total = PRODUCTS.reduce((sum, p, i) => sum + p.price * Number(cart[i]), 0);
+  const total = products.reduce((sum, p, i) => sum + p.price * Number(cart[i] || 0), 0);
   const cityName = CITY_MAP[city] || "";
   const [name, arg] = screen.split(":");
 
@@ -283,27 +315,28 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, ord
         ],
       };
     case "catalog":
-      if (!cityName) return render("cities", { lang, city, cart, user, username, isAdmin });
+      if (!cityName) return render("cities", { lang, city, cart, user, username, isAdmin, products });
       return {
         text: `📍 <b>${cityName}</b> — ${t.catalogText}`,
         keyboard: [
-          ...PRODUCTS.map((p, i) => [btn(`${p.icon} ${p[lang]} · ${p.price} ${CURRENCY}`, `item:${i}`)]),
+          ...products.map((p, i) => [btn(`${p.icon} ${p[`name_${lang}`]} · ${p.price} ${CURRENCY}`, `item:${i}`)]),
           [btn(`🛒 ${t.cart} (${count})`, "cart")],
           [btn(t.changeCity, "cities"), btn(t.home, "home")],
         ],
       };
     case "item": {
-      const p = PRODUCTS[arg];
+      const p = products[Number(arg)];
       const header = cityName ? `📍 ${cityName}\n` : "";
       return {
-        text: `${header}${p.icon} <b>${p[lang]}</b>\n\n${p[lang + "Text"]}\n\n${p.price} ${CURRENCY}\n🛒 ${cart[arg]} ${t.pcs}`,
+        photo: p.photo_id || undefined,
+        text: `${header}${p.icon} <b>${esc(p[`name_${lang}`])}</b>\n\n${esc(p[`desc_${lang}`])}\n\n<b>${p.price} ${CURRENCY}</b>\n🛒 ${cart[Number(arg)] || 0} ${t.pcs}`,
         keyboard: [[btn(t.add, `add:${arg}`)], [btn(t.back, "catalog"), btn(`🛒 ${t.cart} (${count})`, "cart")]],
       };
     }
     case "cart": {
       if (!count) return { text: `🛒 <b>${t.cart}</b>\n\n${t.empty}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
-      const lines = PRODUCTS.flatMap((p, i) =>
-        cart[i] === "0" ? [] : [`${p.icon} ${p[lang]} × ${cart[i]} = ${p.price * cart[i]} ${CURRENCY}`]);
+      const lines = products.flatMap((p, i) =>
+        (cart[i] || "0") === "0" ? [] : [`${p.icon} ${p[`name_${lang}`]} × ${cart[i]} = ${p.price * cart[i]} ${CURRENCY}`]);
       const cityLine = cityName ? `📍 ${t.cityLabel}: <b>${cityName}</b>\n\n` : "";
       return {
         text: `🛒 <b>${t.cart}</b>\n\n${cityLine}${lines.join("\n")}\n\n<b>${t.total}: ${total} ${CURRENCY}</b>`,
@@ -332,7 +365,7 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, ord
         keyboard: [[btn(t.myOrders, "orders")], [btn(`🛒 ${t.cart}`, "cart")], home],
       };
     case "price":
-      return { text: `💰 <b>${t.price}</b>\n\n${PRODUCTS.map((p) => `${p.icon} ${p[lang]}: ${p.price} ${CURRENCY}`).join("\n")}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
+      return { text: `💰 <b>${t.price}</b>\n\n${products.map((p) => `${p.icon} ${p[`name_${lang}`]}: ${p.price} ${CURRENCY}`).join("\n")}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
     case "operator":
       return { text: `🖥 <b>${t.operator}</b>\n\n${t.operatorText}`, keyboard: [[link(t.write, LINKS.operator)], home] };
     case "invite": {
@@ -354,6 +387,30 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, ord
   }
 }
 
+// Універсальна відправка/редагування (вміє коректно перемикатись між текстом і фото)
+async function sendOrEditView(token, chatId, messageId, isQuery, view) {
+  const reply_markup = { inline_keyboard: view.keyboard };
+  if (view.photo) {
+    if (isQuery) {
+      const res = await api(token, "editMessageMedia", {
+        chat_id: chatId,
+        message_id: messageId,
+        media: { type: "photo", media: view.photo, caption: view.text, parse_mode: "HTML" },
+        reply_markup,
+      });
+      if (res.ok || res.description?.includes("not modified")) return;
+      await api(token, "deleteMessage", { chat_id: chatId, message_id: messageId });
+    }
+    return api(token, "sendPhoto", { chat_id: chatId, photo: view.photo, caption: view.text, parse_mode: "HTML", reply_markup });
+  }
+  if (isQuery) {
+    const res = await api(token, "editMessageText", { chat_id: chatId, message_id: messageId, text: view.text, parse_mode: "HTML", reply_markup });
+    if (res.ok || res.description?.includes("not modified")) return;
+    await api(token, "deleteMessage", { chat_id: chatId, message_id: messageId });
+  }
+  return api(token, "sendMessage", { chat_id: chatId, text: view.text, parse_mode: "HTML", reply_markup });
+}
+
 export async function handleUpdate(env, update) {
   const token = env.BOT_TOKEN?.trim();
   const db = env.DB;
@@ -364,6 +421,52 @@ export async function handleUpdate(env, update) {
 
   const user = query?.from ?? message.from;
   const isAdmin = adminId && String(user.id) === adminId;
+  const products = await getProducts(db);
+
+  // Обробка вводу від адміна (нова назва / ціна / фото)
+  if (isAdmin && !query && db && (message.text || message.photo)) {
+    const txt = (message.text || "").trim();
+    if (txt === "/start") {
+      await db.prepare("UPDATE users SET admin_state = '' WHERE id = ?").bind(user.id).run();
+    } else {
+      const uRow = await db.prepare("SELECT admin_state FROM users WHERE id = ?").bind(user.id).first();
+      const state = uRow?.admin_state || "";
+      if (state.startsWith("edit:")) {
+        const [, field, prodIdStr] = state.split(":");
+        const prodId = Number(prodIdStr);
+
+        if (field === "photo" && message.photo) {
+          const fileId = message.photo[message.photo.length - 1].file_id;
+          await db.prepare("UPDATE products SET photo_id = ? WHERE id = ?").bind(fileId, prodId).run();
+          await db.prepare("UPDATE users SET admin_state = '' WHERE id = ?").bind(user.id).run();
+          const updated = await getProducts(db);
+          const view = await renderAdminScreen(db, "prod", prodId, updated);
+          await sendOrEditView(token, message.chat.id, null, false, view);
+          return;
+        }
+        if (field === "price" && txt) {
+          const num = parseInt(txt.replace(/\D/g, ""), 10);
+          if (!num || num <= 0) {
+            return api(token, "sendMessage", { chat_id: message.chat.id, text: "Введи коректне число (наприклад: 1900)." });
+          }
+          await db.prepare("UPDATE products SET price = ? WHERE id = ?").bind(num, prodId).run();
+          await db.prepare("UPDATE users SET admin_state = '' WHERE id = ?").bind(user.id).run();
+          const updated = await getProducts(db);
+          const view = await renderAdminScreen(db, "prod", prodId, updated);
+          await sendOrEditView(token, message.chat.id, null, false, view);
+          return;
+        }
+        if (field === "name" && txt) {
+          await db.prepare("UPDATE products SET name_uk = ?, name_ru = ?, name_en = ? WHERE id = ?").bind(txt, txt, txt, prodId).run();
+          await db.prepare("UPDATE users SET admin_state = '' WHERE id = ?").bind(user.id).run();
+          const updated = await getProducts(db);
+          const view = await renderAdminScreen(db, "prod", prodId, updated);
+          await sendOrEditView(token, message.chat.id, null, false, view);
+          return;
+        }
+      }
+    }
+  }
 
   // Уся логіка інтерактивної адмін-панелі (adm|...)
   if (query && query.data?.startsWith("adm|")) {
@@ -371,10 +474,30 @@ export async function handleUpdate(env, update) {
     const parts = query.data.split("|")[1].split(":");
     const cmd = parts[0];
 
+    if (cmd === "edit" && db) {
+      const field = parts[1], prodId = parts[2];
+      await db.prepare("UPDATE users SET admin_state = ? WHERE id = ?").bind(`edit:${field}:${prodId}`, user.id).run();
+      await api(token, "answerCallbackQuery", { callback_query_id: query.id });
+      const prompts = {
+        name: "✏️ Надішли нову <b>назву</b> товару:",
+        price: `💰 Надішли нову <b>ціну</b> в ${CURRENCY} (тільки число):`,
+        photo: "🖼 Просто <b>скинь фотографію</b> цього товару прямо сюди в чат:",
+      };
+      return sendOrEditView(token, message.chat.id, message.message_id, true, {
+        text: prompts[field] || "Надішли нове значення:",
+        keyboard: [[{ text: "❌ Скасувати", callback_data: `adm|cancel:${prodId}` }]],
+      });
+    }
+
+    if (cmd === "cancel" && db) {
+      await db.prepare("UPDATE users SET admin_state = '' WHERE id = ?").bind(user.id).run();
+      await api(token, "answerCallbackQuery", { callback_query_id: query.id });
+      const view = await renderAdminScreen(db, "prod", parts[1], products);
+      return sendOrEditView(token, message.chat.id, message.message_id, true, view);
+    }
+
     if (cmd === "st" && db) {
-      const orderId = Number(parts[1]);
-      const newStatus = parts[2];
-      const withNav = parts[3] === "1";
+      const orderId = Number(parts[1]), newStatus = parts[2], withNav = parts[3] === "1";
       if (STATUS_LABELS[newStatus]) {
         await db.prepare("UPDATE orders SET status = ? WHERE id = ?").bind(newStatus, orderId).run();
         const row = await db.prepare("SELECT o.id, o.user_id, o.city, o.items_json, o.total, o.status, u.first_name, u.username, u.lang FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ?").bind(orderId).first();
@@ -398,23 +521,8 @@ export async function handleUpdate(env, update) {
     }
 
     await api(token, "answerCallbackQuery", { callback_query_id: query.id });
-    const view = await renderAdminScreen(db, cmd, parts[1]);
-    const res = await api(token, "editMessageText", {
-      chat_id: message.chat.id,
-      message_id: message.message_id,
-      text: view.text,
-      parse_mode: "HTML",
-      reply_markup: { inline_keyboard: view.keyboard },
-    });
-    if (!res.ok && !res.description?.includes("not modified")) {
-      await api(token, "sendMessage", {
-        chat_id: message.chat.id,
-        text: view.text,
-        parse_mode: "HTML",
-        reply_markup: { inline_keyboard: view.keyboard },
-      });
-    }
-    return;
+    const view = await renderAdminScreen(db, cmd, parts[1], products);
+    return sendOrEditView(token, message.chat.id, message.message_id, true, view);
   }
 
   let lang = "uk", city = "", cart = EMPTY, screen = "home", notice;
@@ -422,13 +530,13 @@ export async function handleUpdate(env, update) {
     const [l, ct, c, action = "home"] = (query.data ?? "").split("|");
     if (T[l]) lang = l;
     if (CITY_MAP[ct]) city = ct;
-    if (c?.length === PRODUCTS.length && /^\d+$/.test(c)) cart = c;
+    if (c?.length === products.length && /^\d+$/.test(c)) cart = c;
     screen = action;
     if (action === "soon") return api(token, "answerCallbackQuery", { callback_query_id: query.id, text: T[lang].soon, show_alert: true });
     const [name, arg] = action.split(":");
-    if ((name === "add" || name === "item") && !PRODUCTS[arg]) screen = city ? "catalog" : "cities";
+    if ((name === "add" || name === "item") && !products[Number(arg)]) screen = city ? "catalog" : "cities";
     else if (name === "add") {
-      const i = Number(arg), qty = Number(cart[i]);
+      const i = Number(arg), qty = Number(cart[i] || 0);
       notice = qty < 9 ? T[lang].added : T[lang].max;
       if (qty < 9) cart = cart.slice(0, i) + (qty + 1) + cart.slice(i + 1);
       screen = `item:${i}`;
@@ -444,7 +552,7 @@ export async function handleUpdate(env, update) {
 
   let orderResult, orders;
   if (screen === "order") {
-    const items = buildItemsFromCart(cart, lang);
+    const items = buildItemsFromCart(cart, lang, products);
     const total = items.reduce((s, it) => s + it.sum, 0);
     if (!items.length) screen = "cart";
     else if (db) {
@@ -466,13 +574,8 @@ export async function handleUpdate(env, update) {
   }
 
   const username = screen === "invite" ? (await api(token, "getMe")).result?.username : undefined;
-  const { text, keyboard } = render(screen, { lang, city, cart, user, username, isAdmin, orders, orderResult });
-  const body = { chat_id: message.chat.id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
-  if (query) {
-    const res = await api(token, "editMessageText", { ...body, message_id: message.message_id });
-    if (res.ok || res.description?.includes("not modified")) return;
-  }
-  await api(token, "sendMessage", body);
+  const view = render(screen, { lang, city, cart, user, username, isAdmin, orders, orderResult, products });
+  await sendOrEditView(token, message.chat.id, message.message_id, Boolean(query), view);
 }
 
 async function webhookSecret(token) {
