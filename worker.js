@@ -271,10 +271,30 @@ async function renderAdminScreen(db, cmd, arg, products) {
   const newCnt = await db.prepare("SELECT COUNT(*) as c FROM orders WHERE status = 'new'").first();
   const procCnt = await db.prepare("SELECT COUNT(*) as c FROM orders WHERE status = 'processing'").first();
 
+  const totalOrders = Number(oStat?.c || 0);
+  const totalSum = Number(oStat?.s || 0);
+  const avgCheck = totalOrders > 0 ? Math.round(totalSum / totalOrders) : 0;
+  const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
   return {
-    text: `👑 <b>Адмін-панель (CRM)</b>\n\n👥 Всього клієнтів: <b>${uCnt?.c || 0}</b>\n📦 Всього замовлень: <b>${oStat?.c || 0}</b>\n🆕 Нових: <b>${newCnt?.c || 0}</b> | ⏳ В роботі: <b>${procCnt?.c || 0}</b>\n💰 Загальна каса: <b>${oStat?.s || 0} ${CURRENCY}</b>\n\nОбери розділ:`,
+    text:
+      `👑 <b>АДМІН-ПАНЕЛЬ · MegaPestShop</b>\n` +
+      `<code>━━━━━━━━━━━━━━━━━━━━━━━━━━</code>\n\n` +
+      `<blockquote>` +
+      `<b>📊 СТАТИСТИКА</b>\n` +
+      `👥 Клієнтів у базі: <b>${uCnt?.c || 0}</b>\n` +
+      `📦 Всього замовлень: <b>${totalOrders}</b>\n` +
+      `🆕 Нових: <b>${newCnt?.c || 0}</b>  •  ⏳ В роботі: <b>${procCnt?.c || 0}</b>` +
+      `</blockquote>\n\n` +
+      `<blockquote>` +
+      `<b>💰 ФІНАНСИ</b>\n` +
+      `💵 Загальна каса: <b>${fmt(totalSum)} ${CURRENCY}</b>\n` +
+      `📈 Середній чек: <b>${fmt(avgCheck)} ${CURRENCY}</b>` +
+      `</blockquote>\n\n` +
+      `<code>━━━━━━━━━━━━━━━━━━━━━━━━━━</code>\n` +
+      `👇 <i>Оберіть розділ для керування:</i>`,
     keyboard: [
-      [{ text: `📦 Замовлення (${oStat?.c || 0})`, callback_data: "adm|orders" }, { text: `👥 Клієнти (${uCnt?.c || 0})`, callback_data: "adm|users" }],
+      [{ text: `📦 Замовлення (${totalOrders})`, callback_data: "adm|orders" }, { text: `👥 Клієнти (${uCnt?.c || 0})`, callback_data: "adm|users" }],
       [{ text: "📝 Редактор каталогу", callback_data: "adm|cat" }],
       [{ text: "🔄 Оновити", callback_data: "adm|home" }, { text: "🏠 Меню", callback_data: `uk||${EMPTY}|home` }],
     ],
@@ -364,8 +384,23 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, ord
         text: `👤 <b>${t.profile}</b>\n\n${t.name}: ${esc(user.first_name)}\nID: <code>${user.id}</code>\n${cityName ? `📍 ${t.cityLabel}: ${cityName}\n` : ""}${t.language}\n${t.cart}: ${count} ${t.pcs}`,
         keyboard: [[btn(t.myOrders, "orders")], [btn(`🛒 ${t.cart}`, "cart")], home],
       };
-    case "price":
-      return { text: `💰 <b>${t.price}</b>\n\n${products.map((p) => `${p.icon} ${p[`name_${lang}`]}: ${p.price} ${CURRENCY}`).join("\n")}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
+        case "price": {
+      const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+      const rows = products.map((p) => {
+        const name = p[`name_${lang}`];
+        const pad = Math.max(1, 18 - name.length);
+        return `${p.icon} <code>${esc(name)}${" ".repeat(pad)}${fmt(p.price)} ${CURRENCY}</code>`;
+      });
+      return {
+        text:
+          `💰 <b>${t.price.toUpperCase()} · MegaPestShop</b>\n` +
+          `<code>━━━━━━━━━━━━━━━━━━━━━━━━━━</code>\n\n` +
+          `<blockquote>${rows.join("\n")}</blockquote>\n\n` +
+          `<code>━━━━━━━━━━━━━━━━━━━━━━━━━━</code>\n` +
+          `📍 <i>Budapest · Szolnok · Győr · Kecskemét</i>`,
+        keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home],
+      };
+    }
     case "operator":
       return { text: `🖥 <b>${t.operator}</b>\n\n${t.operatorText}`, keyboard: [[link(t.write, LINKS.operator)], home] };
     case "invite": {
