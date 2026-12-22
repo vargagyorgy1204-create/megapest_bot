@@ -1,5 +1,5 @@
-// Бот MegaPestShop з базою Cloudflare D1 (binding: DB) та адмінкою в Telegram.
-// Змінні оточення (Settings -> Variables and Secrets / Bindings):
+// Бот MegaPestShop з базою Cloudflare D1 (binding: DB) та інтерактивною CRM-адмінкою.
+// Змінні оточення (wrangler.toml / Cloudflare Settings):
 // - BOT_TOKEN (Secret)
 // - ADMIN_ID (Text, твій числовий Telegram ID)
 // - DB (D1 Database binding)
@@ -29,10 +29,10 @@ const PRODUCTS = [
 ];
 
 const STATUS_LABELS = {
-  new: { uk: "🆕 Нове", ru: "🆕 Новое", en: "🆕 New" },
-  processing: { uk: "⏳ В роботі", ru: "⏳ В работе", en: "⏳ Processing" },
-  done: { uk: "✅ Виконано", ru: "✅ Выполнено", en: "✅ Completed" },
-  cancelled: { uk: "❌ Скасовано", ru: "❌ Отменено", en: "❌ Cancelled" },
+  new: { uk: "🆕 Нове", ru: "🆕 Новое", en: "🆕 New", icon: "🆕" },
+  processing: { uk: "⏳ В роботі", ru: "⏳ В работе", en: "⏳ Processing", icon: "⏳" },
+  done: { uk: "✅ Виконано", ru: "✅ Выполнено", en: "✅ Completed", icon: "✅" },
+  cancelled: { uk: "❌ Скасовано", ru: "❌ Отменено", en: "❌ Cancelled", icon: "❌" },
 };
 
 const T = {
@@ -112,15 +112,144 @@ function buildItemsFromCart(cart, lang) {
   });
 }
 
-function adminOrderKeyboard(orderId, currentStatus) {
-  const row = [];
-  if (currentStatus !== "processing") row.push({ text: "⏳ В роботу", callback_data: `adm|st:${orderId}:processing` });
-  if (currentStatus !== "done") row.push({ text: "✅ Виконано", callback_data: `adm|st:${orderId}:done` });
-  if (currentStatus !== "cancelled") row.push({ text: "❌ Скасувати", callback_data: `adm|st:${orderId}:cancelled` });
-  return row.length ? [row] : [];
+function formatOrderCard(row) {
+  const items = JSON.parse(row.items_json || "[]");
+  const itemsTxt = items.map((it) => `${it.icon} ${it.name} × ${it.qty} = ${it.sum} ${CURRENCY}`).join("\n");
+  const uLabel = row.username ? `@${row.username}` : `<a href="tg://user?id=${row.user_id}">${esc(row.first_name || row.user_id)}</a>`;
+  const st = STATUS_LABELS[row.status]?.uk || row.status;
+  const ct = CITY_MAP[row.city] || "—";
+  return `📦 <b>Замовлення #${row.id}</b>\nСтатус: <b>${st}</b>\n\n👤 Клієнт: ${uLabel} (<code>${row.user_id}</code>)\n📍 Місто: <b>${ct}</b>\n\n<b>Товари:</b>\n${itemsTxt}\n\n<b>Разом: ${row.total} ${CURRENCY}</b>`;
 }
 
-function render(screen, { lang, city, cart, user, username, isAdmin, orders, adminStats, recentOrders, orderResult }) {
+function adminOrderKeyboard(orderId, currentStatus, withNav = false) {
+  const kb = [];
+  const row = [];
+  if (currentStatus !== "processing") row.push({ text: "⏳ В роботу", callback_data: `adm|st:${orderId}:processing:${withNav ? 1 : 0}` });
+  if (currentStatus !== "done") row.push({ text: "✅ Виконано", callback_data: `adm|st:${orderId}:done:${withNav ? 1 : 0}` });
+  if (currentStatus !== "cancelled") row.push({ text: "❌ Скасувати", callback_data: `adm|st:${orderId}:cancelled:${withNav ? 1 : 0}` });
+  if (row.length) kb.push(row);
+  if (withNav) {
+    kb.push([
+      { text: "⬅️ До замовлень", callback_data: "adm|orders" },
+      { text: "👑 Адмін", callback_data: "adm|home" },
+    ]);
+  }
+  return kb;
+}
+
+async function renderAdminScreen(db, cmd, arg) {
+  if (!db) {
+    return {
+      text: "👑 <b>Адмін-панель</b>\n\nБаза даних D1 не підключена.",
+      keyboard: [[{ text: "🏠 Меню", callback_data: "uk||" + EMPTY + "|home" }]],
+    };
+  }
+
+  if (cmd === "orders") {
+    const res = await db.prepare(
+      "SELECT o.id, o.city, o.total, o.status, u.first_name, u.username FROM orders o LEFT JOIN users u ON o.user_id = u.id ORDER BY o.id DESC LIMIT 20"
+    ).all();
+    const rows = res.results || [];
+    const kb = rows.map((o) => {
+      const ic = STATUS_LABELS[o.status]?.icon || "📦";
+      const ct = CITY_MAP[o.city] || "—";
+      const u = o.first_name || (o.username ? `@${o.username}` : "Клієнт");
+      return [{ text: `${ic} #${o.id} · ${o.total} ${CURRENCY} · ${ct} (${u})`, callback_data: `adm|order:${o.id}` }];
+    });
+    kb.push([{ text: "🔄 Оновити", callback_data: "adm|orders" }, { text: "⬅️ Назад", callback_data: "adm|home" }]);
+    return {
+      text: rows.length
+        ? `📦 <b>Усі замовлення (${rows.length})</b>\n\nНатисни на будь-яке, щоб подивитись товари та змінити статус:`
+        : "📦 <b>Замовлення</b>\n\nЗамовлень ще немає.",
+      keyboard: kb,
+    };
+  }
+
+  if (cmd === "order") {
+    const orderId = Number(arg);
+    const row = await db.prepare(
+      "SELECT o.id, o.user_id, o.city, o.items_json, o.total, o.status, u.first_name, u.username, u.lang FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ?"
+    ).bind(orderId).first();
+    if (!row) {
+      return {
+        text: `Замовлення #${orderId} не знайдено.`,
+        keyboard: [[{ text: "⬅️ До замовлень", callback_data: "adm|orders" }]],
+      };
+    }
+    return {
+      text: formatOrderCard(row),
+      keyboard: adminOrderKeyboard(row.id, row.status, true),
+    };
+  }
+
+  if (cmd === "users") {
+    const res = await db.prepare(
+      `SELECT u.id, u.first_name, u.username, u.city,
+              COUNT(o.id) as ord_cnt,
+              COALESCE(SUM(o.total), 0) as ord_sum
+       FROM users u
+       LEFT JOIN orders o ON u.id = o.user_id
+       GROUP BY u.id
+       ORDER BY ord_cnt DESC, u.rowid DESC
+       LIMIT 25`
+    ).all();
+    const rows = res.results || [];
+    const kb = rows.map((u) => {
+      const name = u.first_name || (u.username ? `@${u.username}` : String(u.id));
+      const sumTxt = u.ord_cnt > 0 ? `${u.ord_cnt} зам. · ${u.ord_sum} ${CURRENCY}` : "0 зам.";
+      return [{ text: `👤 ${name} · ${sumTxt}`, callback_data: `adm|user:${u.id}` }];
+    });
+    kb.push([{ text: "🔄 Оновити", callback_data: "adm|users" }, { text: "⬅️ Назад", callback_data: "adm|home" }]);
+    return {
+      text: rows.length
+        ? `👥 <b>Клієнти (${rows.length})</b>\n\nНатисни на клієнта, щоб відкрити профіль та його замовлення:`
+        : "👥 <b>Клієнти</b>\n\nКлієнтів ще немає.",
+      keyboard: kb,
+    };
+  }
+
+  if (cmd === "user") {
+    const uid = Number(arg);
+    const u = await db.prepare("SELECT id, first_name, username, lang, city, created_at FROM users WHERE id = ?").bind(uid).first();
+    if (!u) {
+      return {
+        text: "Клієнта не знайдено.",
+        keyboard: [[{ text: "⬅️ До клієнтів", callback_data: "adm|users" }]],
+      };
+    }
+    const oRes = await db.prepare("SELECT id, city, total, status FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 15").bind(uid).all();
+    const orders = oRes.results || [];
+    const totalSum = orders.reduce((s, o) => s + Number(o.total || 0), 0);
+    const uName = u.username ? `@${u.username}` : esc(u.first_name || u.id);
+    const ct = CITY_MAP[u.city] || "не вибрано";
+    const text = `👤 <b>Картка клієнта</b>\n\nІм'я: <b>${esc(u.first_name || "—")}</b>\nUsername: ${uName}\nID: <code>${u.id}</code>\nМова: <b>${(u.lang || "uk").toUpperCase()}</b>\nМісто: <b>${ct}</b>\n\n📦 Замовлень: <b>${orders.length}</b> на суму <b>${totalSum} ${CURRENCY}</b>`;
+
+    const kb = [];
+    kb.push([{ text: "✍️ Написати клієнту", url: u.username ? `https://t.me/${u.username}` : `tg://user?id=${u.id}` }]);
+    for (const o of orders) {
+      const ic = STATUS_LABELS[o.status]?.icon || "📦";
+      kb.push([{ text: `${ic} #${o.id} · ${o.total} ${CURRENCY} · ${CITY_MAP[o.city] || "—"}`, callback_data: `adm|order:${o.id}` }]);
+    }
+    kb.push([{ text: "⬅️ До клієнтів", callback_data: "adm|users" }, { text: "👑 Адмін", callback_data: "adm|home" }]);
+    return { text, keyboard: kb };
+  }
+
+  // Головний екран адмінки (home)
+  const uCnt = await db.prepare("SELECT COUNT(*) as c FROM users").first();
+  const oStat = await db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(total), 0) as s FROM orders").first();
+  const newCnt = await db.prepare("SELECT COUNT(*) as c FROM orders WHERE status = 'new'").first();
+  const procCnt = await db.prepare("SELECT COUNT(*) as c FROM orders WHERE status = 'processing'").first();
+
+  return {
+    text: `👑 <b>Адмін-панель (CRM)</b>\n\n👥 Всього клієнтів: <b>${uCnt?.c || 0}</b>\n📦 Всього замовлень: <b>${oStat?.c || 0}</b>\n🆕 Нових: <b>${newCnt?.c || 0}</b> | ⏳ В роботі: <b>${procCnt?.c || 0}</b>\n💰 Загальна каса: <b>${oStat?.s || 0} ${CURRENCY}</b>\n\nОбери розділ:`,
+    keyboard: [
+      [{ text: `📦 Замовлення (${oStat?.c || 0})`, callback_data: "adm|orders" }, { text: `👥 Клієнти (${uCnt?.c || 0})`, callback_data: "adm|users" }],
+      [{ text: "🔄 Оновити", callback_data: "adm|home" }, { text: "🏠 Меню", callback_data: `uk||${EMPTY}|home` }],
+    ],
+  };
+}
+
+function render(screen, { lang, city, cart, user, username, isAdmin, orders, orderResult }) {
   const t = T[lang];
   const btn = (text, action, c = cart, l = lang, ct = city) => ({
     text,
@@ -184,22 +313,16 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, adm
     case "order": {
       const cityLine = orderResult?.cityName ? `📍 ${t.cityLabel}: <b>${orderResult.cityName}</b>` : "";
       return {
-        text: t.ordered
-          .replace("{n}", orderResult?.id ?? "—")
-          .replace("{city}", cityLine),
+        text: t.ordered.replace("{n}", orderResult?.id ?? "—").replace("{city}", cityLine),
         keyboard: [[btn(t.myOrders, "orders", EMPTY)], home],
       };
     }
     case "orders": {
-      if (!orders?.length) {
-        return { text: `📦 <b>${t.ordersTitle}</b>\n\n${t.noOrders}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
-      }
+      if (!orders?.length) return { text: `📦 <b>${t.ordersTitle}</b>\n\n${t.noOrders}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
       const list = orders.map((o) => {
         const items = JSON.parse(o.items_json || "[]");
         const itemsTxt = items.map((it) => `${it.icon} ${it.name} × ${it.qty}`).join(", ");
-        const st = STATUS_LABELS[o.status]?.[lang] || o.status;
-        const ct = CITY_MAP[o.city] || o.city || "—";
-        return `<b>#${o.id}</b> · ${st}\n📍 ${ct} | <b>${o.total} ${CURRENCY}</b>\n${itemsTxt}`;
+        return `<b>#${o.id}</b> · ${STATUS_LABELS[o.status]?.[lang] || o.status}\n📍 ${CITY_MAP[o.city] || "—"} | <b>${o.total} ${CURRENCY}</b>\n${itemsTxt}`;
       }).join("\n\n");
       return { text: `📦 <b>${t.ordersTitle}</b>\n\n${list}`, keyboard: [[btn(`👤 ${t.profile}`, "profile")], home] };
     }
@@ -209,32 +332,12 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, adm
         keyboard: [[btn(t.myOrders, "orders")], [btn(`🛒 ${t.cart}`, "cart")], home],
       };
     case "price":
-      return {
-        text: `💰 <b>${t.price}</b>\n\n${PRODUCTS.map((p) => `${p.icon} ${p[lang]}: ${p.price} ${CURRENCY}`).join("\n")}`,
-        keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home],
-      };
+      return { text: `💰 <b>${t.price}</b>\n\n${PRODUCTS.map((p) => `${p.icon} ${p[lang]}: ${p.price} ${CURRENCY}`).join("\n")}`, keyboard: [[btn(`🍪 ${t.catalog}`, cityName ? "catalog" : "cities")], home] };
     case "operator":
       return { text: `🖥 <b>${t.operator}</b>\n\n${t.operatorText}`, keyboard: [[link(t.write, LINKS.operator)], home] };
     case "invite": {
       const url = `https://t.me/${username}`;
-      return {
-        text: `🤝 <b>${t.invite}</b>\n\n${t.inviteText}\n${url}`,
-        keyboard: [[{ text: t.share, url: `https://t.me/share/url?url=${encodeURIComponent(url)}` }], home],
-      };
-    }
-    case "admin": {
-      if (!isAdmin) return render("home", { lang, city, cart, user, username, isAdmin: false });
-      const s = adminStats || { users: 0, orders: 0, sum: 0 };
-      const list = (recentOrders || []).map((o) => {
-        const st = STATUS_LABELS[o.status]?.uk || o.status;
-        const ct = CITY_MAP[o.city] || "—";
-        const uLabel = o.username ? `@${o.username}` : esc(o.first_name || o.user_id);
-        return `<b>#${o.id}</b> · ${st} · <b>${o.total} ${CURRENCY}</b>\n${uLabel} | 📍 ${ct}`;
-      }).join("\n\n") || "Замовлень ще немає.";
-      return {
-        text: `👑 <b>Адмін-панель</b>\n\n👥 Клієнтів: <b>${s.users}</b>\n📦 Замовлень: <b>${s.orders}</b>\n💰 На суму: <b>${s.sum} ${CURRENCY}</b>\n\n<b>Останні замовлення:</b>\n\n${list}`,
-        keyboard: [[btn("🔄 Оновити", "admin")], home],
-      };
+      return { text: `🤝 <b>${t.invite}</b>\n\n${t.inviteText}\n${url}`, keyboard: [[{ text: t.share, url: `https://t.me/share/url?url=${encodeURIComponent(url)}` }], home] };
     }
     default: {
       const kb = [
@@ -245,7 +348,7 @@ function render(screen, { lang, city, cart, user, username, isAdmin, orders, adm
         [btn(`💰 ${t.price}`, "price")],
         [btn(`🤝 ${t.invite}`, "invite"), btn(t.langBtn, "lang")],
       ];
-      if (isAdmin) kb.push([btn(t.admin, "admin")]);
+      if (isAdmin) kb.push([{ text: t.admin, callback_data: "adm|home" }]);
       return { text: t.hello.replace("{name}", () => esc(user.first_name)), keyboard: kb };
     }
   }
@@ -255,7 +358,6 @@ export async function handleUpdate(env, update) {
   const token = env.BOT_TOKEN?.trim();
   const db = env.DB;
   const adminId = String(env.ADMIN_ID || "").trim();
-
   const query = update.callback_query;
   const message = query?.message ?? update.message;
   if (!message || message.chat.type !== "private") return;
@@ -263,62 +365,66 @@ export async function handleUpdate(env, update) {
   const user = query?.from ?? message.from;
   const isAdmin = adminId && String(user.id) === adminId;
 
-  // Обробка адмін-кнопок зміни статусу замовлення (adm|st:<orderId>:<status>)
+  // Уся логіка інтерактивної адмін-панелі (adm|...)
   if (query && query.data?.startsWith("adm|")) {
-    if (!isAdmin) {
-      await api(token, "answerCallbackQuery", { callback_query_id: query.id, text: "Доступ заборонено", show_alert: true });
-      return;
-    }
-    const [, payload] = query.data.split("|");
-    const [cmd, orderIdStr, newStatus] = payload.split(":");
-    if (cmd === "st" && STATUS_LABELS[newStatus] && db) {
-      const orderId = Number(orderIdStr);
-      await db.prepare("UPDATE orders SET status = ? WHERE id = ?").bind(newStatus, orderId).run();
-      const row = await db.prepare(
-        "SELECT o.id, o.user_id, o.city, o.items_json, o.total, o.status, u.first_name, u.username, u.lang FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ?"
-      ).bind(orderId).first();
+    if (!isAdmin) return api(token, "answerCallbackQuery", { callback_query_id: query.id, text: "Доступ заборонено", show_alert: true });
+    const parts = query.data.split("|")[1].split(":");
+    const cmd = parts[0];
 
-      if (row) {
-        const items = JSON.parse(row.items_json || "[]");
-        const itemsTxt = items.map((it) => `${it.icon} ${it.name} × ${it.qty} = ${it.sum} ${CURRENCY}`).join("\n");
-        const uLabel = row.username ? `@${row.username}` : `<a href="tg://user?id=${row.user_id}">${esc(row.first_name || row.user_id)}</a>`;
-        const ct = CITY_MAP[row.city] || "—";
-        const text = `📦 <b>Замовлення #${row.id}</b>\nСтатус: <b>${STATUS_LABELS[newStatus].uk}</b>\n\n👤 ${uLabel} (<code>${row.user_id}</code>)\n📍 Місто: <b>${ct}</b>\n\n${itemsTxt}\n\n<b>Разом: ${row.total} ${CURRENCY}</b>`;
-
-        await api(token, "editMessageText", {
-          chat_id: message.chat.id,
-          message_id: message.message_id,
-          text,
-          parse_mode: "HTML",
-          reply_markup: { inline_keyboard: adminOrderKeyboard(row.id, newStatus) },
-        });
-
-        // Пуш клієнту про зміну статусу
-        const cLang = T[row.lang] ? row.lang : "uk";
-        await api(token, "sendMessage", {
-          chat_id: row.user_id,
-          text: T[cLang].statusPush.replace("{n}", row.id).replace("{status}", STATUS_LABELS[newStatus][cLang]),
-          parse_mode: "HTML",
-        });
+    if (cmd === "st" && db) {
+      const orderId = Number(parts[1]);
+      const newStatus = parts[2];
+      const withNav = parts[3] === "1";
+      if (STATUS_LABELS[newStatus]) {
+        await db.prepare("UPDATE orders SET status = ? WHERE id = ?").bind(newStatus, orderId).run();
+        const row = await db.prepare("SELECT o.id, o.user_id, o.city, o.items_json, o.total, o.status, u.first_name, u.username, u.lang FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ?").bind(orderId).first();
+        if (row) {
+          await api(token, "editMessageText", {
+            chat_id: message.chat.id,
+            message_id: message.message_id,
+            parse_mode: "HTML",
+            text: formatOrderCard(row),
+            reply_markup: { inline_keyboard: adminOrderKeyboard(row.id, newStatus, withNav) },
+          });
+          const cLang = T[row.lang] ? row.lang : "uk";
+          await api(token, "sendMessage", {
+            chat_id: row.user_id,
+            text: T[cLang].statusPush.replace("{n}", row.id).replace("{status}", STATUS_LABELS[newStatus][cLang]),
+            parse_mode: "HTML",
+          });
+        }
+        return api(token, "answerCallbackQuery", { callback_query_id: query.id, text: `Оновлено: ${STATUS_LABELS[newStatus].uk}` });
       }
-      await api(token, "answerCallbackQuery", { callback_query_id: query.id, text: `Оновлено: ${STATUS_LABELS[newStatus].uk}` });
-      return;
     }
+
+    await api(token, "answerCallbackQuery", { callback_query_id: query.id });
+    const view = await renderAdminScreen(db, cmd, parts[1]);
+    const res = await api(token, "editMessageText", {
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+      text: view.text,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: view.keyboard },
+    });
+    if (!res.ok && !res.description?.includes("not modified")) {
+      await api(token, "sendMessage", {
+        chat_id: message.chat.id,
+        text: view.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: view.keyboard },
+      });
+    }
+    return;
   }
 
   let lang = "uk", city = "", cart = EMPTY, screen = "home", notice;
-
   if (query) {
     const [l, ct, c, action = "home"] = (query.data ?? "").split("|");
     if (T[l]) lang = l;
     if (CITY_MAP[ct]) city = ct;
     if (c?.length === PRODUCTS.length && /^\d+$/.test(c)) cart = c;
     screen = action;
-
-    if (action === "soon") {
-      await api(token, "answerCallbackQuery", { callback_query_id: query.id, text: T[lang].soon, show_alert: true });
-      return;
-    }
+    if (action === "soon") return api(token, "answerCallbackQuery", { callback_query_id: query.id, text: T[lang].soon, show_alert: true });
     const [name, arg] = action.split(":");
     if ((name === "add" || name === "item") && !PRODUCTS[arg]) screen = city ? "catalog" : "cities";
     else if (name === "add") {
@@ -328,78 +434,45 @@ export async function handleUpdate(env, update) {
       screen = `item:${i}`;
     }
     await api(token, "answerCallbackQuery", { callback_query_id: query.id, text: notice });
-  } else {
-    if (user.language_code === "ru") lang = "ru";
-    else if (user.language_code === "en") lang = "en";
-  }
+  } else if (user.language_code === "ru") lang = "ru";
+  else if (user.language_code === "en") lang = "en";
 
-  // Зберігаємо або оновлюємо клієнта в D1
   if (db) {
-    await db.prepare(
-      `INSERT INTO users (id, first_name, username, lang, city)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         first_name = excluded.first_name,
-         username = excluded.username,
-         lang = excluded.lang,
-         city = CASE WHEN excluded.city != '' THEN excluded.city ELSE users.city END`
-    ).bind(user.id, user.first_name || "", user.username || "", lang, city).run();
+    await db.prepare(`INSERT INTO users (id, first_name, username, lang, city) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET first_name=excluded.first_name, username=excluded.username, lang=excluded.lang, city=CASE WHEN excluded.city!='' THEN excluded.city ELSE users.city END`)
+      .bind(user.id, user.first_name || "", user.username || "", lang, city).run();
   }
 
-  let orderResult, orders, adminStats, recentOrders;
-
+  let orderResult, orders;
   if (screen === "order") {
     const items = buildItemsFromCart(cart, lang);
     const total = items.reduce((s, it) => s + it.sum, 0);
-    if (!items.length) {
-      screen = "cart";
-    } else if (db) {
-      const ins = await db.prepare(
-        "INSERT INTO orders (user_id, city, items_json, total, status) VALUES (?, ?, ?, ?, 'new')"
-      ).bind(user.id, city, JSON.stringify(items), total).run();
-      const orderId = ins.meta?.last_row_id;
-      const cityName = CITY_MAP[city] || "—";
-      orderResult = { id: orderId, cityName };
-      cart = EMPTY;
-
-      // Сповіщення адміну
+    if (!items.length) screen = "cart";
+    else if (db) {
+      const ins = await db.prepare("INSERT INTO orders (user_id, city, items_json, total, status) VALUES (?, ?, ?, ?, 'new')").bind(user.id, city, JSON.stringify(items), total).run();
+      const orderId = ins.meta?.last_row_id, cityName = CITY_MAP[city] || "—";
+      orderResult = { id: orderId, cityName }; cart = EMPTY;
       if (adminId) {
-        const itemsTxt = items.map((it) => `${it.icon} ${it.name} × ${it.qty} = ${it.sum} ${CURRENCY}`).join("\n");
-        const uLabel = user.username ? `@${user.username}` : `<a href="tg://user?id=${user.id}">${esc(user.first_name || user.id)}</a>`;
-        const adminText = `🆕 <b>Нове замовлення #${orderId}</b>\n\n👤 ${uLabel} (<code>${user.id}</code>)\n📍 Місто: <b>${cityName}</b>\n\n${itemsTxt}\n\n<b>Разом: ${total} ${CURRENCY}</b>`;
+        const fakeRow = { id: orderId, user_id: user.id, first_name: user.first_name, username: user.username, city, items_json: JSON.stringify(items), total, status: "new" };
         await api(token, "sendMessage", {
           chat_id: adminId,
-          text: adminText,
           parse_mode: "HTML",
-          reply_markup: { inline_keyboard: adminOrderKeyboard(orderId, "new") },
+          text: `🆕 ${formatOrderCard(fakeRow)}`,
+          reply_markup: { inline_keyboard: adminOrderKeyboard(orderId, "new", true) },
         });
       }
     }
   } else if (screen === "orders" && db) {
-    const res = await db.prepare(
-      "SELECT id, city, items_json, total, status, created_at FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 10"
-    ).bind(user.id).all();
-    orders = res.results || [];
-  } else if (screen === "admin" && isAdmin && db) {
-    const uCnt = await db.prepare("SELECT COUNT(*) as c FROM users").first();
-    const oStat = await db.prepare("SELECT COUNT(*) as c, COALESCE(SUM(total), 0) as s FROM orders").first();
-    const rec = await db.prepare(
-      "SELECT o.id, o.user_id, o.city, o.total, o.status, u.first_name, u.username FROM orders o LEFT JOIN users u ON o.user_id = u.id ORDER BY o.id DESC LIMIT 10"
-    ).all();
-    adminStats = { users: uCnt?.c || 0, orders: oStat?.c || 0, sum: oStat?.s || 0 };
-    recentOrders = rec.results || [];
+    orders = (await db.prepare("SELECT id, city, items_json, total, status FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 10").bind(user.id).all()).results || [];
   }
 
   const username = screen === "invite" ? (await api(token, "getMe")).result?.username : undefined;
-  const { text, keyboard } = render(screen, { lang, city, cart, user, username, isAdmin, orders, adminStats, recentOrders, orderResult });
+  const { text, keyboard } = render(screen, { lang, city, cart, user, username, isAdmin, orders, orderResult });
   const body = { chat_id: message.chat.id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
-
   if (query) {
     const res = await api(token, "editMessageText", { ...body, message_id: message.message_id });
     if (res.ok || res.description?.includes("not modified")) return;
   }
-  const sent = await api(token, "sendMessage", body);
-  if (!sent.ok) console.error("sendMessage:", sent.description);
+  await api(token, "sendMessage", body);
 }
 
 async function webhookSecret(token) {
@@ -409,34 +482,20 @@ async function webhookSecret(token) {
 
 export default {
   async fetch(request, env) {
-    const token = env.BOT_TOKEN?.trim();
-    const url = new URL(request.url);
-    const reply = (text, status = 200) =>
-      new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
-
-    if (!token) return reply("Немає BOT_TOKEN. Додай його як Secret у налаштуваннях воркера.", 500);
-
+    const token = env.BOT_TOKEN?.trim(), url = new URL(request.url);
+    const reply = (text, status = 200) => new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (!token) return reply("Немає BOT_TOKEN", 500);
     if (request.method === "GET" && url.pathname === "/setup") {
-      const res = await api(token, "setWebhook", {
-        url: `${url.origin}/webhook`,
-        secret_token: await webhookSecret(token),
-        allowed_updates: ["message", "callback_query"],
-      });
+      const res = await api(token, "setWebhook", { url: `${url.origin}/webhook`, secret_token: await webhookSecret(token), allowed_updates: ["message", "callback_query"] });
       if (!res.ok) return reply(`Помилка Telegram: ${res.description}`, 502);
       await api(token, "setMyCommands", { commands: [{ command: "start", description: "Головне меню" }] });
-      return reply("Готово! Відкрий бота в Telegram і натисни Start.");
+      return reply("Готово!");
     }
-
     if (request.method === "POST" && url.pathname === "/webhook") {
-      if (request.headers.get("x-telegram-bot-api-secret-token") !== (await webhookSecret(token)))
-        return reply("Forbidden", 403);
-      try {
-        await handleUpdate(env, await request.json());
-      } catch (err) {
-        console.error(err);
-      }
+      if (request.headers.get("x-telegram-bot-api-secret-token") !== (await webhookSecret(token))) return reply("Forbidden", 403);
+      try { await handleUpdate(env, await request.json()); } catch (err) { console.error(err); }
       return reply("ok");
     }
-    return reply("Бот працює. Щоб підключити Telegram, відкрий /setup");
+    return reply("Бот працює. Відкрий /setup");
   },
 };
